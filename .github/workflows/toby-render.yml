@@ -41,7 +41,7 @@ jobs:
           npx remotion render src/index.ts Video out/chunk-${{ matrix.i }}.mp4 --frames=${{ matrix.s }}-${{ matrix.e }} --concurrency=2 --gl=swangle --codec=h264 --crf=18 --image-format=jpeg --jpeg-quality=92 --timeout=240000 --log=error
           ffprobe -v error -show_entries stream=width,height,nb_frames -of csv=p=0 out/chunk-${{ matrix.i }}.mp4
       - uses: actions/upload-artifact@v4
-        with: {name: chunk-${{ matrix.i }}, path: toby-render/code/out/chunk-${{ matrix.i }}.mp4, retention-days: 7}
+        with: {name: "chunk-${{ matrix.i }}", path: "toby-render/code/out/chunk-${{ matrix.i }}.mp4", retention-days: 7}
   stitch:
     needs: chunk
     runs-on: ubuntu-latest
