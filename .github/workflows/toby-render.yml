@@ -1,0 +1,61 @@
+name: toby-render
+on: [push, workflow_dispatch]
+permissions: {contents: write}
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include:
+          - {i: 0, s: 0, e: 98}
+          - {i: 1, s: 99, e: 197}
+          - {i: 2, s: 198, e: 296}
+          - {i: 3, s: 297, e: 395}
+          - {i: 4, s: 396, e: 494}
+          - {i: 5, s: 495, e: 593}
+          - {i: 6, s: 594, e: 692}
+          - {i: 7, s: 693, e: 791}
+          - {i: 8, s: 792, e: 890}
+          - {i: 9, s: 891, e: 989}
+          - {i: 10, s: 990, e: 1088}
+          - {i: 11, s: 1089, e: 1182}
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o toby-render.zip
+      - run: |
+          find toby-render/code/public -name '*.b64' | while read f; do base64 -d "$f" > "${f%.b64}"; done
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libnss3 libgbm1 libasound2t64 fontconfig fonts-liberation || sudo apt-get install -y -qq ffmpeg libnss3 libgbm1 libasound2 fontconfig
+      - working-directory: toby-render/code
+        run: npm ci --no-audit --no-fund
+      - working-directory: toby-render/code
+        env: {VIDEO: 05_toby_part1}
+        run: |
+          mkdir -p out
+          npx remotion render src/index.ts Video out/chunk-${{ matrix.i }}.mp4 --frames=${{ matrix.s }}-${{ matrix.e }} --concurrency=2 --gl=swangle --codec=h264 --crf=18 --image-format=jpeg --jpeg-quality=92 --timeout=240000 --log=error
+          ffprobe -v error -show_entries stream=width,height,nb_frames -of csv=p=0 out/chunk-${{ matrix.i }}.mp4
+      - uses: actions/upload-artifact@v4
+        with: {name: chunk-${{ matrix.i }}, path: toby-render/code/out/chunk-${{ matrix.i }}.mp4, retention-days: 7}
+  stitch:
+    needs: chunk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: chunk-*, path: chunks, merge-multiple: true}
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          for i in $(seq 0 11); do echo "file '$PWD/chunks/chunk-$i.mp4'"; done > concat.txt
+          ffmpeg -y -v error -f concat -safe 0 -i concat.txt -c copy toby-0-39-HD.mp4
+          ffprobe -v error -show_entries stream=width,height,codec_type,r_frame_rate,nb_frames -show_entries format=duration,size -of default=noprint_wrappers=1 toby-0-39-HD.mp4
+          gh release create "toby-v2-${{ github.run_number }}" toby-0-39-HD.mp4 --title "Toby 0-39 HD" --notes "1080x1920 captions off"
+      - uses: actions/upload-artifact@v4
+        with: {name: final-HD, path: toby-0-39-HD.mp4, retention-days: 7}
